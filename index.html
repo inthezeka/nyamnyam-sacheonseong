@@ -104,7 +104,7 @@
     <div id="toasts" role="status" aria-live="polite"></div>
   </section>
   <footer class="tools">
-    <button id="hint" class="item" title="힌트 (H 또는 F1)"><i data-icon="bulb"></i>힌트<strong></strong></button>
+    <button id="hint" class="item" title="힌트 (H 또는 F1) · 표시된 두 패 중 하나만 누르세요"><i data-icon="bulb"></i>힌트<strong></strong></button>
     <button id="shuffle" class="item" title="재배치 (S 또는 F2)"><i data-icon="shuffle"></i>재배치<strong></strong></button>
     <button id="magic" class="item" title="마법봉 (W 또는 F3)" aria-pressed="false"><i data-icon="wand"></i>마법봉<strong></strong></button>
   </footer>
@@ -571,7 +571,7 @@ const foodPic=t=>'<i aria-hidden="true" class="food" style="background-position:
 let choice=Math.max(0,Math.min(4,Number(get('level',0))||0));
 let hi=get('records',[0,0,0,0,0]);let pref=get('audio',{music:.55,fx:.75,muteM:false,muteS:false});
 let save=get('save',null);if(save&&(!Array.isArray(save.board)||save.board.length!==LEVELS[save.level]?.w*LEVELS[save.level]?.h||!save.board.some(x=>x>=0)))save=null;
-let state='home',session=null,selected=-1,valid=[],nodes=[],magicMode=false,hintPair=null,guideTime=0,combo=0,lastMatch=-Infinity,marker=0,comboPeak=0,lastTick=-1,clockStamp=0,flip=false,layout={},modalName='',lastSaved=0;
+let state='home',session=null,selected=-1,valid=[],nodes=[],magicMode=false,hintPair=null,combo=0,lastMatch=-Infinity,marker=0,comboPeak=0,lastTick=-1,clockStamp=0,flip=false,layout={},modalName='',lastSaved=0;
 const sound=(id,count=1)=>teaAudio.fx(id,count);
 function soundSet(){let m=pref.muteM?0:pref.music,f=pref.muteS?0:pref.fx;teaAudio.set(m,f);for(let b of [$('config'),$('ingameSound')])b.innerHTML=icon(m+f?'sound':'muted');store('audio',pref)}
 function useAudio(){teaAudio.unlock();if(state==='playing')teaAudio.play(true)}
@@ -623,7 +623,7 @@ function launch(i,saved=false){
  valid=moves(session.board,L.w);if(!valid.length){session.board=deal(game.board,L).board;valid=moves(session.board,L.w)}
  selectLevel(i);paintBoard(true);refresh();clockStamp=performance.now();persist();teaAudio.unlock();teaAudio.play(true);sound('start');
 }
-function resetEffects(){clearTimeout(guideTime);$('toasts').replaceChildren();$('links').replaceChildren();$('particles').replaceChildren()}
+function resetEffects(){$('toasts').replaceChildren();$('links').replaceChildren();$('particles').replaceChildren()}
 function paintBoard(pop=false){
  const g=$('grid'),frag=document.createDocumentFragment(),L=chosen();
  nodes=session.board.map((t,i)=>{
@@ -693,17 +693,24 @@ function focusTile(i){
  if(selected>=0){nodes[selected].classList.remove('selected');nodes[selected].setAttribute('aria-pressed','false')}
  selected=i;if(i>=0){nodes[i].classList.add('selected');nodes[i].setAttribute('aria-pressed','true')}
 }
-function unhint(){clearTimeout(guideTime);if(hintPair){for(const i of [hintPair.a,hintPair.z])nodes[i]?.classList.remove('hinted');hintPair=null}for(const el of $$('#links .tracing'))el.remove()}
+function unhint(){if(hintPair){for(const i of [hintPair.a,hintPair.z]){nodes[i]?.classList.remove('hinted');nodes[i]?.removeAttribute('aria-description')}hintPair=null}for(const el of $$('#links .tracing'))el.remove()}
 function setMagic(on){magicMode=on;$('grid').classList.toggle('magicOn',on);$('magic').setAttribute('aria-pressed',String(on));$('toasts').replaceChildren();if(on)say('없앨 패 하나를 고르세요',0)}
 function tapTile(i){
  if(!tick()||session.board[i]<0)return;
  const b=session.board,t=b[i];
+ // A single legal move is not necessarily the last pair on the board.
+ const pair=hintPair || (valid.length===1 && b.filter(v=>v>=0).length===2 ? valid[0] : null);
+ if(pair && (i===pair.a || i===pair.z)){
+  const fromFirst=i===pair.a;
+  removePair(fromFirst?pair.z:pair.a,i,fromFirst?pair.path.slice().reverse():pair.path,false);
+  return;
+ }
  if(magicMode){
   let mates=[];b.forEach((val,j)=>{if(j!==i&&val===t)mates.push(j)});
   let z=mates.find(j=>!route(b,chosen().w,i,j))??mates[0];if(z==null)return;
   session.tools[2]--;setMagic(false);removePair(i,z,[coord(i),coord(z)],true);return;
  }
- if(hintPair&&i!==hintPair.a&&i!==hintPair.z)unhint();
+ if(hintPair)unhint();
  if(i===selected){focusTile(-1);sound('cancel');return}
  if(selected<0){focusTile(i);sound('pick');return}
  const a=selected;
@@ -733,11 +740,11 @@ function hint(){
  if(!tick()||!session.tools[0])return;
  setMagic(false);const last=hintPair;unhint();
  let m=valid.find(x=>x.a===selected||x.z===selected);
- if(!m){focusTile(-1);let choices=valid.filter(p=>p!==last);m=choose(choices.length?choices:valid)}
+ if(!m){let choices=valid.filter(p=>p!==last);m=choose(choices.length?choices:valid)}
  if(!m){remix(true);return}
- hintPair=m;session.tools[0]--;sound('hint');
- for(let i of [m.a,m.z])nodes[i].classList.add('hinted');line(m.path,true);
- guideTime=setTimeout(unhint,4600);refresh();persist();
+ focusTile(-1);hintPair=m;session.tools[0]--;sound('hint');
+ for(const i of [m.a,m.z]){nodes[i].classList.add('hinted');nodes[i].setAttribute('aria-description','힌트로 표시된 패입니다. 하나만 누르면 두 패가 함께 사라져요.')}
+ line(m.path,true);refresh();persist();
 }
 function remix(automatic=false){
  if(!automatic&&(!tick()||session.tools[1]<=0))return;
@@ -792,7 +799,7 @@ function dismiss(){
 }
 $('close').onclick=dismiss;dlg.oncancel=ev=>{ev.preventDefault();dismiss()};dlg.onclick=ev=>{if(ev.target===dlg&&modalName!=='result'){const r=dlg.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)dismiss()}};
 function help(from='home'){
- sound('tap');box(from==='pause'?'helpPause':'help','<h2>게임 방법</h2><div class="example">'+foodPic(0)+'<svg viewBox="0 0 118 48"><path d="M3 36h31V10h81" fill="none" stroke="#148877" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="34" cy="10" r="5.5" fill="#ffad15"/><circle cx="34" cy="36" r="5.5" fill="#ffad15"/></svg>'+foodPic(0)+'</div><p class="rules">같은 음식 두 개를 골라 보세요. 다른 패를 지나지 않고, 가로·세로로 <b>두 번까지 꺾어</b> 이을 수 있으면 사라져요. 판 바깥쪽도 길이에요.</p><p class="rules">3.2초 안에 연속으로 맞히면 콤보 점수가 올라가요. 가능한 짝이 없으면 무료로 섞어 드려요.</p><p class="rules pressTip">패가 작을 땐 꾹 누른 채 움직여 보세요. 크게 보고 손을 떼면 선택돼요.</p><div class="howtools">'+['bulb','shuffle','wand'].map((k,i)=>'<div><i>'+icon(k)+'</i><b>'+['힌트','재배치','마법봉'][i]+'</b><span>'+['이어지는 한 쌍을 표시해요.','남은 패의 자리를 바꿔요.','패 하나를 고르면 짝까지 없애요.'][i]+'</span></div>').join('')+'</div><p class="keys">H 힌트　 S 재배치　 W 마법봉　 P 일시정지</p>'+act('ok','알겠어요','primary'));
+ sound('tap');box(from==='pause'?'helpPause':'help','<h2>게임 방법</h2><div class="example">'+foodPic(0)+'<svg viewBox="0 0 118 48"><path d="M3 36h31V10h81" fill="none" stroke="#148877" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="34" cy="10" r="5.5" fill="#ffad15"/><circle cx="34" cy="36" r="5.5" fill="#ffad15"/></svg>'+foodPic(0)+'</div><p class="rules">같은 음식 두 개를 골라 보세요. 다른 패를 지나지 않고, 가로·세로로 <b>두 번까지 꺾어</b> 이을 수 있으면 사라져요. 판 바깥쪽도 길이에요.</p><p class="rules"><b>힌트로 표시된 한 쌍</b>과 <b>마지막 남은 한 쌍</b>은 둘 중 하나만 누르면 함께 사라져요.</p><p class="rules">3.2초 안에 연속으로 맞히면 콤보 점수가 올라가요. 가능한 짝이 없으면 무료로 섞어 드려요.</p><p class="rules pressTip">패가 작을 땐 꾹 누른 채 움직여 보세요. 크게 보고 손을 떼면 선택돼요.</p><div class="howtools">'+['bulb','shuffle','wand'].map((k,i)=>'<div><i>'+icon(k)+'</i><b>'+['힌트','재배치','마법봉'][i]+'</b><span>'+['초록색 패 중 하나만 누르세요.','남은 패의 자리를 바꿔요.','패 하나를 고르면 짝까지 없애요.'][i]+'</span></div>').join('')+'</div><p class="keys">H 힌트　 S 재배치　 W 마법봉　 P 일시정지</p>'+act('ok','알겠어요','primary'));
  $('ok').onclick=dismiss;
 }
 function openSound(from){
